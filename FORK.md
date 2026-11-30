@@ -140,6 +140,23 @@ tools/build-env/run.sh sh -c 'cmake -S . -B build -DPICO_BOARD=pico2_w -DFANPICO
 After a merge, check whether upstream added config keys or commands that the UI should expose (`git diff` on
 `src/config.c` and `commands.md`). Anything the UI doesn't cover yet can still be set from the UI's **Advanced** page.
 
+## Releases and versioning
+
+Release tags are `v<upstream release>-webui.<n>[+<upstream commit>]`:
+
+- `<upstream release>` is the latest upstream release tag our code includes, e.g. `1.7.9`.
+- `<n>` counts our releases on that upstream base, starting at 1 and resetting when the base changes.
+- `+<upstream commit>` is the short upstream commit we're built on, added when that's newer than the release
+  tag (i.e. we're on upstream `main` between releases). It's left off when we're exactly on a release.
+
+Examples: `v1.7.9-webui.1+4bd8003` (upstream main after 1.7.9), `v1.7.10-webui.1` (exactly upstream 1.7.10).
+The release workflow writes the upstream base into the release notes.
+
+`v1.7.10-webui.1` predates this scheme. It's built on upstream `main` at `4bd8003` (1.7.9 + 21 commits, which
+upstream's source already calls 1.7.10); under the scheme it would be `v1.7.9-webui.1+4bd8003`.
+
+To cut a release: make sure CI is green on `webui`, then `git tag -a <tag> -m "..." && git push origin <tag>`.
+
 ## Building
 
 Everything builds in a container, so you don't need a local toolchain:

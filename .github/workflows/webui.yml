@@ -4,7 +4,7 @@ name: fanpico-webui build
 on:
   push:
     branches: [ "main", "webui" ]
-    tags: [ "v*-webui*" ]
+    tags: [ "v*-webui*" ]   # e.g. v1.7.9-webui.1+4bd8003 (see FORK.md)
   pull_request:
   workflow_dispatch:
 
@@ -85,10 +85,25 @@ jobs:
     permissions:
       contents: write
     steps:
+    - uses: actions/checkout@v4
+      with: { fetch-depth: 0 }
+    - name: Describe upstream base
+      run: |
+        git remote add upstream https://github.com/tjko/fanpico.git
+        git fetch -q --tags upstream main
+        BASE=$(git merge-base HEAD upstream/main)
+        DESC=$(git describe --tags --match 'v[0-9]*' --exclude '*-webui*' "$BASE")
+        {
+          echo "Based on upstream [tjko/fanpico](https://github.com/tjko/fanpico) \`$DESC\` (commit [\`${BASE:0:7}\`](https://github.com/tjko/fanpico/commit/$BASE))."
+          echo
+          echo "Download the \`.uf2\` for your board and Pico (only Pico W / Pico 2 W builds include the web UI). See [FORK.md](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/FORK.md) for install and upgrade steps."
+        } > notes.md
+        cat notes.md
     - uses: actions/download-artifact@v4
       with: { path: dist, pattern: fanpico-webui-*, merge-multiple: true }
     - run: cd dist && sha256sum *.uf2 > sha256sums.txt
     - uses: softprops/action-gh-release@v2
       with:
         files: dist/*
+        body_path: notes.md
         generate_release_notes: true
