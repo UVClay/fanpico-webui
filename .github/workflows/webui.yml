@@ -32,6 +32,8 @@ jobs:
 
   firmware:
     runs-on: ubuntu-latest
+    env:
+      PICO_SDK_PATH: ${{ github.workspace }}/pico-sdk
     strategy:
       fail-fast: false
       matrix:
@@ -65,7 +67,6 @@ jobs:
       with: { path: main, submodules: recursive }
     - name: Build
       run: |
-        export PICO_SDK_PATH=$PWD/pico-sdk
         cmake -S main -B build -DCMAKE_BUILD_TYPE=Release -DPICO_BOARD=${{ matrix.pico_board }} \
           -DFANPICO_BOARD=${{ matrix.fanpico_board }} -DFANPICO_BUILD=webui -Dpicotool_DIR=$PWD/picotool/picotool
         cmake --build build -j 4

@@ -23,3 +23,4 @@ build/
 /build-*/
 /dist-local/
 web/node_modules/
+/.npm/
