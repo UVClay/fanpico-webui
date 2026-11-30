@@ -22,6 +22,8 @@
    POST /api/vsensor/<n>          {temperature}         manual vsensor value
    POST /api/reboot
    POST /api/command              {command}             raw SCPI (advanced)
+   GET  /api/tls                  which TLS files are installed (open)
+   POST /api/tls                  {type:"cert"|"key", pem} or {type, delete:true}
 */
 
 #include <stdio.h>
@@ -298,6 +300,67 @@ static void handle_command(const struct api_request *req, struct api_response *r
 }
 
 
+
+static const char *tls_file(const char *type)
+{
+	if (type && !strcmp(type, "cert"))
+		return "cert.pem";
+	if (type && !strcmp(type, "key"))
+		return "key.pem";
+	return NULL;
+}
+
+static cJSON *tls_status_json()
+{
+	cJSON *o = cJSON_CreateObject();
+	if (o) {
+		cJSON_AddItemToObject(o, "cert", cJSON_CreateBool(flash_file_size("cert.pem") > 0));
+		cJSON_AddItemToObject(o, "key", cJSON_CreateBool(flash_file_size("key.pem") > 0));
+		cJSON_AddItemToObject(o, "tls", cJSON_CreateBool(TLS_SUPPORT ? true : false));
+	}
+	return o;
+}
+
+static void handle_tls(const struct api_request *req, struct api_response *res)
+{
+	cJSON *body, *del;
+	const char *type, *pem, *file;
+	int r;
+
+	if (!(body = parse_body(req, res)))
+		return;
+	type = body_string(body, "type");
+	if (!(file = tls_file(type))) {
+		cJSON_Delete(body);
+		api_error(res, 400, "bad_request", "'type' must be \"cert\" or \"key\"");
+		return;
+	}
+	del = cJSON_GetObjectItem(body, "delete");
+	if (cJSON_IsTrue(del)) {
+		r = flash_delete_file(file);
+		cJSON_Delete(body);
+		if (r && r != -2)
+			api_error(res, 500, "flash_error", "Failed to delete file");
+		else
+			ok(res, tls_status_json());
+		return;
+	}
+	pem = body_string(body, "pem");
+	if (!pem || !strstr(pem, "-----BEGIN ") ||
+		(!strcmp(type, "key") && !strstr(pem, "PRIVATE KEY")) ||
+		(!strcmp(type, "cert") && !strstr(pem, "CERTIFICATE"))) {
+		cJSON_Delete(body);
+		api_error(res, 422, "bad_pem", "Not a PEM certificate / private key");
+		return;
+	}
+	r = flash_write_file(pem, strlen(pem) + 1, file);
+	cJSON_Delete(body);
+	if (r)
+		api_error(res, 500, "flash_error", "Failed to write file");
+	else
+		ok(res, tls_status_json());
+}
+
 /* ---------------------------------------------------------------------- */
 
 static bool route(const char *path, const char *prefix, const char **sub)
@@ -333,6 +396,8 @@ void api_dispatch(const struct api_request *req, struct api_response *res)
 			api_json_response(res, 200, api_config_get_json());
 		else if (!strcmp(path, "/api/config/default"))
 			api_json_response(res, 200, cJSON_Parse(fanpico_default_config));
+		else if (!strcmp(path, "/api/tls"))
+			api_json_response(res, 200, tls_status_json());
 		else
 			api_error(res, 404, "not_found", "Unknown API endpoint");
 		return;
@@ -364,6 +429,9 @@ void api_dispatch(const struct api_request *req, struct api_response *res)
 	}
 	else if (!strcmp(path, "/api/command")) {
 		handle_command(req, res);
+	}
+	else if (!strcmp(path, "/api/tls")) {
+		handle_tls(req, res);
 	}
 	else {
 		api_error(res, 404, "not_found", "Unknown API endpoint");

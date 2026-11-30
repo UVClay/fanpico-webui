@@ -1,4 +1,4 @@
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { useStore, set, toast } from "../store.js";
 import { api } from "../api.js";
 import { ApplyBar, Checks, Grid, Num, Section, Select, Text, Toggle, useDraft, Modal } from "../components.jsx";
@@ -10,6 +10,73 @@ const NET_KEYS = ["hostname", "wifi_ssid", "wifi_passwd", "wifi_country", "wifi_
 
 const listStr = a => (a || []).join(", ");
 const strList = s => s.split(/[,\s]+/).map(x => x.trim()).filter(Boolean);
+
+
+function CommandButton({ label, command, hint }) {
+  const [out, setOut] = useState(null);
+  const [busy, setBusy] = useState(false);
+  async function run() {
+    setBusy(true);
+    try { const r = await api.command(command); setOut(r.output || "(no output)"); }
+    catch (e) { toast(e.message, "err"); }
+    finally { setBusy(false); }
+  }
+  return (
+    <div class="field wide">
+      <div class="row wrap"><button type="button" onClick={run} disabled={busy}>{busy ? "Scanning…" : label}</button>{hint && <span class="hint">{hint}</span>}</div>
+      {out != null && <pre class="console">{out}</pre>}
+    </div>
+  );
+}
+
+function TlsFiles() {
+  const [st, setSt] = useState(null);
+  useEffect(() => { api.tls().then(setSt).catch(() => {}); }, []);
+  async function upload(type, e) {
+    const f = e.currentTarget.files?.[0];
+    e.currentTarget.value = "";
+    if (!f) return;
+    try { setSt(await api.tlsSet(type, await f.text())); toast(`${type === "cert" ? "Certificate" : "Private key"} installed. Reboot to use it.`); set({ rebootRequired: true }); }
+    catch (err) { toast(err.message, "err"); }
+  }
+  async function remove(type) {
+    try { setSt(await api.tlsDelete(type)); toast("Removed"); set({ rebootRequired: true }); }
+    catch (err) { toast(err.message, "err"); }
+  }
+  if (!st) return null;
+  if (!st.tls) return <p class="muted">This firmware was built without TLS support.</p>;
+  const Row = ({ type, label, has }) => (
+    <div class="actions">
+      <div><b>{label}</b><p class="muted small">{has ? "Installed." : "Not installed."} PEM format.</p></div>
+      <div class="row">
+        {has && <button type="button" class="ghost" onClick={() => remove(type)}>Remove</button>}
+        <label class="button">{has ? "Replace" : "Upload"}<input type="file" accept=".pem,.crt,.key,.cer,text/plain" hidden onChange={e => upload(type, e)} /></label>
+      </div>
+    </div>
+  );
+  return (
+    <>
+      <Row type="cert" label="Certificate" has={st.cert} />
+      <Row type="key" label="Private key" has={st.key} />
+      <p class="note">HTTPS and MQTT over TLS use these. The private key can be written but never read back.</p>
+    </>
+  );
+}
+
+function SetClock({ info }) {
+  async function setNow() {
+    const d = new Date(), p = n => String(n).padStart(2, "0");
+    const s = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+    try { const r = await api.command(`SYS:TIME ${s}`); if (r.status) throw new Error("Device rejected the time"); toast(`Clock set to ${s}`); }
+    catch (e) { toast(e.message, "err"); }
+  }
+  return (
+    <div class="actions">
+      <div><b>Clock</b><p class="muted small">{info?.time_str ? <>Device time: <span class="mono">{info.time_str}</span></> : "Device clock not set."} Without NTP the clock resets on reboot.</p></div>
+      <button type="button" onClick={setNow}>Set from this browser</button>
+    </div>
+  );
+}
 
 export function Network() {
   const d = useDraft(null, null, NET_KEYS);
@@ -60,6 +127,10 @@ export function Network() {
           {!!c.syslog_active && <Text label="Syslog server" mono value={c.syslog_server} onInput={v => d.update("syslog_server", v)} />}
         </Grid>
       </Section>
+
+      <Section title="Clock"><SetClock info={info} /></Section>
+
+      <Section title="TLS certificate"><TlsFiles /></Section>
 
       <Section title="Web server">
         <Grid>
@@ -200,6 +271,8 @@ export function Hardware() {
           <Toggle label="1-Wire bus" value={c.onewire_active} onChange={v => d.update("onewire_active", v ? 1 : 0)} />
           <Num label="I²C speed" unit="Hz" min={0} step={1000} value={c.i2c_speed} onInput={v => d.update("i2c_speed", v)} hint="0 = I²C off. 100000 or 400000 typical." />
           <Num label="ADC reference" unit="V" step={0.0001} value={c.adc_vref} onInput={v => d.update("adc_vref", v)} />
+          <CommandButton label="Scan I²C bus" command="SYS:I2C:SCAN?" hint="Lists devices found on the I²C bus." />
+          {!!d.original.onewire_active && <CommandButton label="List 1-Wire sensors" command="SYS:ONEWIRE:SENSORS?" />}
         </Grid>
       </Section>
 
@@ -321,7 +394,7 @@ export function System() {
             <tr><th>Firmware</th><td class="mono">{info.version} {info.build}</td></tr>
             <tr><th>Uptime</th><td class="mono">{fmtUptime(info.uptime)}</td></tr>
             {info.time_str && <tr><th>Clock</th><td class="mono">{info.time_str}</td></tr>}
-            {mem && <tr><th>Memory</th><td class="mono">{Math.round(mem.heap_free / 1024)} KB heap free{mem.fs_size ? ` · flash fs ${Math.round(mem.fs_free / 1024)} of ${Math.round(mem.fs_size / 1024)} KB free` : ""}</td></tr>}
+            {mem && <tr><th>Memory</th><td class="mono">{Math.round(mem.heap_free / 1024)} of {Math.round((mem.heap_total || mem.heap_free) / 1024)} KB heap free{mem.fs_size ? ` · flash fs ${Math.round(mem.fs_free / 1024)} of ${Math.round(mem.fs_size / 1024)} KB free` : ""}</td></tr>}
             <tr><th>Telnet / SSH</th><td>{info.features.telnet || info.features.ssh ? "enabled in this build" : "removed in this build"}</td></tr>
             <tr><th>Classic page</th><td><a href="/classic.shtml">/classic.shtml</a> · <a href="/status.json">/status.json</a> · <a href="/status.csv">/status.csv</a></td></tr>
           </tbody></table></div>

@@ -2,7 +2,7 @@ import { useRef, useState } from "preact/hooks";
 import { api } from "../api.js";
 import { Section } from "../components.jsx";
 
-const EXAMPLES = ["*IDN?", "MEAS:FAN1:RPM?", "CONF:FAN1?", "SYS:WIFI:STATUS?", "SYS:I2C:SCAN?", "SYS:ONEWIRE:SCAN?", "SYS:MEM?", "SYS:UPTIME?"];
+const EXAMPLES = ["*IDN?", "MEAS:FAN1:RPM?", "CONF:FAN1?", "SYS:WIFI:STATUS?", "SYS:I2C:SCAN?", "SYS:ONEWIRE:SENSORS?", "SYS:MEM?", "SYS:UPTIME?"];
 
 export function Console() {
   const [cmd, setCmd] = useState("");

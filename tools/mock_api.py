@@ -83,6 +83,7 @@ class Device:
         self.boot = time.time()
         self.vtemp = {}
         self.rebooting_until = 0
+        self.tls = {}
 
     # ---- simulation ----
     def status(self):
@@ -240,6 +241,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, d.masked())
         if path == "/api/config/default":
             return self.send_json(200, d.default)
+        if path == "/api/tls":
+            return self.send_json(200, {"cert": "cert" in d.tls, "key": "key" in d.tls, "tls": True})
         if path.startswith("/api/"):
             return self.err(404, "not_found", "Unknown API endpoint")
         if path == "/status.json":
@@ -364,6 +367,19 @@ class Handler(BaseHTTPRequestHandler):
             d.boot = time.time() + 4
             d.tokens.clear()
             return self.send_json(200, {"ok": True})
+        if path == "/api/tls":
+            b = body() or {}
+            t = b.get("type")
+            if t not in ("cert", "key"):
+                return self.err(400, "bad_request", "'type' must be \"cert\" or \"key\"")
+            if b.get("delete"):
+                d.tls.pop(t, None)
+            else:
+                pem = b.get("pem") or ""
+                if "-----BEGIN " not in pem or ("PRIVATE KEY" if t == "key" else "CERTIFICATE") not in pem:
+                    return self.err(422, "bad_pem", "Not a PEM certificate / private key")
+                d.tls[t] = pem
+            return self.send_json(200, {"ok": True, "cert": "cert" in d.tls, "key": "key" in d.tls, "tls": True})
         if path == "/api/command":
             b = body() or {}
             cmd = str(b.get("command", ""))

@@ -90,9 +90,10 @@ cJSON *api_status_json()
 		ADD_STR(o, "mode", vsmode2str(s->mode));
 		ADD_NUM(o, "temperature", round_decimal(st->vtemp[i], 1));
 		ADD_NUM(o, "duty", round_decimal(sensor_get_duty(&s->map, st->vtemp[i]), 1));
-		if (st->vhumidity[i] >= 0.0)
+		/* only I2C sensors can report these (others leave them at 0) */
+		if (s->mode == VSMODE_I2C && st->vhumidity[i] > 0.0)
 			ADD_NUM(o, "humidity", round_decimal(st->vhumidity[i], 1));
-		if (st->vpressure[i] >= 0.0)
+		if (s->mode == VSMODE_I2C && st->vpressure[i] > 0.0)
 			ADD_NUM(o, "pressure", round_decimal(st->vpressure[i], 1));
 		if (s->mode == VSMODE_MANUAL) {
 			uint64_t upd = to_us_since_boot(st->vtemp_updated[i]);
@@ -160,8 +161,14 @@ cJSON *api_info_json()
 	cJSON_AddItemToObject(json, "counts", o);
 
 	o = cJSON_CreateObject();
-	ADD_NUM(o, "heap_used", mi.uordblks);
-	ADD_NUM(o, "heap_free", mi.fordblks);
+	{
+		/* heap spans from the end of .bss to the bottom of the stack (pico linker script) */
+		extern char end, __StackLimit;
+		size_t total = (size_t)(&__StackLimit - &end);
+		ADD_NUM(o, "heap_total", total);
+		ADD_NUM(o, "heap_used", mi.uordblks);
+		ADD_NUM(o, "heap_free", total > (size_t)mi.uordblks ? total - mi.uordblks : 0);
+	}
 	if (flash_get_fs_info(&fs_size, &fs_free, &files, &dirs, &ftotal) == 0) {
 		ADD_NUM(o, "fs_size", fs_size);
 		ADD_NUM(o, "fs_free", fs_free);
