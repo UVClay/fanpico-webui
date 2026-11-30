@@ -34,7 +34,9 @@ anything that scrapes them.
 
 ## REST API
 
-Reads are open; writes need `Authorization: Bearer <token>` from `/api/auth/login`.
+Reads are open. Writes need `Authorization: Bearer <token>`, where the token is either a session token from
+`/api/auth/login` (lost on reboot) or an **API key** created under System → API keys (persistent). An API key is
+either *full access* or *push sensor values only*, which allows `POST /api/vsensor/<n>` and nothing else.
 
 | Method | Path | Body | Purpose |
 |---|---|---|---|
@@ -54,6 +56,8 @@ Reads are open; writes need `Authorization: Bearer <token>` from `/api/auth/logi
 | POST | `/api/vsensor/<n>` | `{"temperature"}` | push a value to a manual virtual sensor |
 | POST | `/api/reboot` | `{}` | |
 | POST | `/api/command` | `{"command"}` | run an upstream CLI command, returns its output |
+| POST | `/api/keys/list` · `/create` · `/delete` | `{}` · `{"name","scope"}` · `{"id"}` | manage API keys (`scope`: `full` or `vsensor`) |
+| GET / POST | `/api/tls` | `{"type":"cert"\|"key","pem"}` or `{"type","delete":true}` | TLS certificate and key for HTTPS / MQTT |
 
 Partial updates merge by key. `fans`, `mbfans`, `sensors` and `vsensors` merge by `id`:
 
@@ -62,6 +66,35 @@ curl -X POST http://fanpico/api/config -H "Authorization: Bearer $TOKEN" \
   -d '{"fans":[{"id":0,"name":"CPU","pwm_map":[[0,20],[60,40],[100,100]]}]}'
 curl -X POST http://fanpico/api/config/save -H "Authorization: Bearer $TOKEN" -d '{}'
 ```
+
+### Home Assistant: feed a temperature into a virtual sensor
+
+Set the virtual sensor's mode to *Manual*, create a *push sensor values only* API key, then:
+
+```yaml
+# configuration.yaml
+rest_command:
+  fanpico_vsensor1:
+    url: http://fanpico.lan/api/vsensor/1
+    method: POST
+    headers:
+      Authorization: !secret fanpico_api_key   # "Bearer fpk_..."
+    content_type: application/json
+    payload: '{"temperature": {{ temperature }}}'
+
+automation:
+  - alias: FanPico rack temperature
+    triggers:
+      - trigger: state
+        entity_id: sensor.rack_temperature
+    actions:
+      - action: rest_command.fanpico_vsensor1
+        data:
+          temperature: "{{ states('sensor.rack_temperature') | float }}"
+```
+
+If nothing is pushed for longer than the sensor's timeout, it falls back to its default temperature. For reading
+values into Home Assistant, upstream's MQTT discovery still works unchanged (Integrations page).
 
 Every POST needs a body (send `{}` when there's nothing to say); lwIP's HTTP server rejects POSTs without a
 `Content-Length`. The device handles one write at a time; a concurrent write gets `503` and should retry.

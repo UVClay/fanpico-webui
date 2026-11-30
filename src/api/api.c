@@ -54,7 +54,7 @@ struct api_slot {
 	void *cb_arg;
 	bool uses_post_buf;
 	struct api_request req;
-	char token[API_TOKEN_LEN * 2 + 1];
+	char token[API_KEY_LEN + 8];
 	char *resp;
 	int resp_len;
 	bool reboot_after;
@@ -69,7 +69,7 @@ static volatile bool post_busy = false;   /* post_buf in use by a job */
 static uint32_t post_len = 0;
 static bool post_overflow = false;
 static char post_path[API_MAX_PATH];
-static char post_token[API_TOKEN_LEN * 2 + 1];
+static char post_token[API_KEY_LEN + 8];
 static bool post_ready = false;
 
 static absolute_time_t reboot_at;
@@ -391,7 +391,11 @@ static void process_slot(struct api_slot *s)
 	memset(&res, 0, sizeof(res));
 	s->req.token = s->token;
 	s->req.auth_header = (s->token[0] != 0);
-	s->req.authorized = (s->token[0] && api_auth_check_token(s->token));
+	{
+		int scope = (s->token[0] ? api_auth_check(s->token) : API_SCOPE_NONE);
+		s->req.authorized = (scope == API_SCOPE_FULL);
+		s->req.vsensor_authorized = (scope == API_SCOPE_FULL || scope == API_SCOPE_VSENSOR);
+	}
 
 	api_dispatch(&s->req, &res);
 

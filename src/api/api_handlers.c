@@ -22,6 +22,9 @@
    POST /api/vsensor/<n>          {temperature}         manual vsensor value
    POST /api/reboot
    POST /api/command              {command}             raw SCPI (advanced)
+   POST /api/keys/list                                  API keys (no secrets)
+   POST /api/keys/create          {name, scope}         -> {key} (shown once)
+   POST /api/keys/delete          {id}
    GET  /api/tls                  which TLS files are installed (open)
    POST /api/tls                  {type:"cert"|"key", pem} or {type, delete:true}
 */
@@ -301,6 +304,49 @@ static void handle_command(const struct api_request *req, struct api_response *r
 
 
 
+static void handle_keys(const struct api_request *req, struct api_response *res, const char *sub)
+{
+	cJSON *body = NULL, *o;
+	char key[API_KEY_LEN + 1];
+	int r;
+
+	if (!strcmp(sub, "list")) {
+		o = cJSON_CreateObject();
+		if (o)
+			cJSON_AddItemToObject(o, "keys", api_auth_keys_json());
+		api_json_response(res, 200, o);
+		return;
+	}
+	if (!(body = parse_body(req, res)))
+		return;
+	if (!strcmp(sub, "create")) {
+		const char *scope = body_string(body, "scope");
+		r = api_auth_key_create(body_string(body, "name"),
+				(scope && !strcmp(scope, "vsensor")) ? API_SCOPE_VSENSOR : API_SCOPE_FULL, key);
+		if (r == -1)
+			api_error(res, 409, "full", "All 8 key slots are in use");
+		else if (r < 0)
+			api_error(res, 500, "save_failed", "Failed to save key");
+		else if ((o = cJSON_CreateObject())) {
+			cJSON_AddItemToObject(o, "id", cJSON_CreateNumber(r));
+			cJSON_AddItemToObject(o, "key", cJSON_CreateString(key));
+			ok(res, o);
+		}
+	} else if (!strcmp(sub, "delete")) {
+		cJSON *id = cJSON_GetObjectItem(body, "id");
+		r = (cJSON_IsNumber(id) ? api_auth_key_delete((int)id->valuedouble) : -1);
+		if (r == -1)
+			api_error(res, 404, "not_found", "No such key");
+		else if (r < 0)
+			api_error(res, 500, "save_failed", "Failed to save");
+		else
+			ok(res, NULL);
+	} else {
+		api_error(res, 404, "not_found", "Unknown keys endpoint");
+	}
+	cJSON_Delete(body);
+}
+
 static const char *tls_file(const char *type)
 {
 	if (type && !strcmp(type, "cert"))
@@ -409,6 +455,12 @@ void api_dispatch(const struct api_request *req, struct api_response *res)
 		return;
 	}
 
+	/* vsensor writes are also allowed with a vsensor-scoped API key */
+	if (route(path, "/api/vsensor", &sub) && req->vsensor_authorized) {
+		handle_vsensor(req, res, sub);
+		return;
+	}
+
 	if (!req->authorized) {
 		if (!api_auth_password_set())
 			api_error(res, 401, "setup_required", "Set a password first");
@@ -432,6 +484,9 @@ void api_dispatch(const struct api_request *req, struct api_response *res)
 	}
 	else if (!strcmp(path, "/api/tls")) {
 		handle_tls(req, res);
+	}
+	else if (route(path, "/api/keys", &sub)) {
+		handle_keys(req, res, sub);
 	}
 	else {
 		api_error(res, 404, "not_found", "Unknown API endpoint");

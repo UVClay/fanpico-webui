@@ -78,6 +78,60 @@ function SetClock({ info }) {
   );
 }
 
+function ApiKeys() {
+  const [keys, setKeys] = useState(null);
+  const [name, setName] = useState(""), [scope, setScope] = useState("vsensor");
+  const [created, setCreated] = useState(null);
+  const load = () => api.keys().then(r => setKeys(r.keys)).catch(e => e.status !== 401 && toast(e.message, "err"));
+  async function create(e) {
+    e.preventDefault();
+    try { const r = await api.keyCreate(name || "key", scope); setCreated(r.key); setName(""); load(); }
+    catch (err) { toast(err.message, "err"); }
+  }
+  async function remove(k) {
+    try { await api.keyDelete(k.id); toast(`Deleted "${k.name}"`); load(); }
+    catch (err) { toast(err.message, "err"); }
+  }
+  if (keys == null) {
+    return (
+      <div class="actions">
+        <div><b>API keys</b><p class="muted small">Long-lived keys for Home Assistant and scripts.</p></div>
+        <button type="button" onClick={load}>Manage keys</button>
+      </div>
+    );
+  }
+  return (
+    <div class="panel" style={{ padding: "12px 14px", display: "grid", gap: "12px" }}>
+      <b>API keys</b>
+      {keys.length ? (
+        <table><thead><tr><th>Name</th><th>Key</th><th>Access</th><th /></tr></thead><tbody>
+          {keys.map(k => <tr><td>{k.name}</td><td class="mono">{k.prefix}…</td><td>{k.scope === "vsensor" ? "Push sensor values only" : "Full"}</td>
+            <td class="num"><button type="button" class="ghost small danger" onClick={() => remove(k)}>Delete</button></td></tr>)}
+        </tbody></table>
+      ) : <p class="muted small">No keys yet.</p>}
+      <form class="row wrap" onSubmit={create}>
+        <input style={{ maxWidth: "14em" }} placeholder="Name, e.g. home-assistant" aria-label="Key name" value={name} maxLength={31} onInput={e => setName(e.currentTarget.value)} />
+        <select style={{ maxWidth: "16em" }} aria-label="Access" value={scope} onChange={e => setScope(e.currentTarget.value)}>
+          <option value="vsensor">Push sensor values only</option>
+          <option value="full">Full access</option>
+        </select>
+        <button class="primary">Create key</button>
+      </form>
+      <p class="muted small">Send as <code>Authorization: Bearer &lt;key&gt;</code>. "Push sensor values only" keys can call <code>POST /api/vsensor/&lt;n&gt;</code> and nothing else.</p>
+      {created && (
+        <Modal title="New API key" onClose={() => setCreated(null)}>
+          <p>Copy it now. It won't be shown again.</p>
+          <input class="mono" readOnly value={created} onFocus={e => e.currentTarget.select()} aria-label="API key" />
+          <div class="row end" style={{ marginTop: "12px" }}>
+            <button type="button" onClick={() => navigator.clipboard?.writeText(created).then(() => toast("Copied"))}>Copy</button>
+            <button type="button" class="primary" onClick={() => setCreated(null)}>Done</button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
 export function Network() {
   const d = useDraft(null, null, NET_KEYS);
   const info = useStore(s => s.info);
@@ -380,6 +434,7 @@ export function System() {
           <div><b>Web password</b><p class="muted small">Needed to change settings from this page.</p></div>
           <button type="button" onClick={() => setPwOpen(true)}>Change password</button>
         </div>
+        <ApiKeys />
         <div class="actions">
           <div><b>Sign out</b><p class="muted small">Forget this browser's session.</p></div>
           <button type="button" class="ghost" onClick={() => act(api.logout, "Signed out")}>Sign out</button>

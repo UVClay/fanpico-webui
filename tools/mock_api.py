@@ -84,6 +84,7 @@ class Device:
         self.vtemp = {}
         self.rebooting_until = 0
         self.tls = {}
+        self.keys = {}  # key -> {id,name,scope}
 
     # ---- simulation ----
     def status(self):
@@ -271,7 +272,9 @@ class Handler(BaseHTTPRequestHandler):
         raw = self.rfile.read(n) if n else b""
         auth = self.headers.get("Authorization", "")
         token = auth[7:] if auth.startswith("Bearer ") else ""
-        authorized = token in d.tokens
+        k = d.keys.get(token)
+        authorized = token in d.tokens or (k is not None and k["scope"] == "full")
+        vs_ok = authorized or (k is not None and k["scope"] == "vsensor")
 
         def body():
             try:
@@ -312,6 +315,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, {"ok": True, "token": t})
             return self.err(404, "not_found", "Unknown auth endpoint")
 
+        if path.startswith("/api/vsensor/") and vs_ok:
+            authorized = True
         if not authorized:
             if not d.pw:
                 return self.err(401, "setup_required", "Set a password first")
@@ -367,6 +372,26 @@ class Handler(BaseHTTPRequestHandler):
             d.boot = time.time() + 4
             d.tokens.clear()
             return self.send_json(200, {"ok": True})
+        if path.startswith("/api/keys/"):
+            sub = path.rsplit("/", 1)[1]
+            if sub == "list":
+                return self.send_json(200, {"keys": [{"id": v["id"], "name": v["name"], "prefix": kk[:10], "scope": v["scope"]} for kk, v in d.keys.items()]})
+            b = body() or {}
+            if sub == "create":
+                if len(d.keys) >= 8:
+                    return self.err(409, "full", "All 8 key slots are in use")
+                used = {v["id"] for v in d.keys.values()}
+                kid = next(i for i in range(8) if i not in used)
+                kk = "fpk_" + secrets.token_hex(16)
+                d.keys[kk] = {"id": kid, "name": b.get("name") or "key", "scope": "vsensor" if b.get("scope") == "vsensor" else "full"}
+                return self.send_json(200, {"ok": True, "id": kid, "key": kk})
+            if sub == "delete":
+                hit = [kk for kk, v in d.keys.items() if v["id"] == b.get("id")]
+                if not hit:
+                    return self.err(404, "not_found", "No such key")
+                d.keys.pop(hit[0])
+                return self.send_json(200, {"ok": True})
+            return self.err(404, "not_found", "Unknown keys endpoint")
         if path == "/api/tls":
             b = body() or {}
             t = b.get("type")
