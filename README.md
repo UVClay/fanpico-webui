@@ -1,3 +1,7 @@
+> **fanpico-webui fork:** same fan-control firmware as upstream, with a new web UI and REST API, and telnet/SSH
+> removed. See **[FORK.md](FORK.md)** for install, the API, and how this fork tracks upstream.
+> Everything below is the upstream README.
+
 
 # Fanpico: Programmable PWM (PC) Fan Controller
 

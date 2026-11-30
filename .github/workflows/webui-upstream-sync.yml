@@ -1,0 +1,64 @@
+# fanpico-webui: merge tjko/fanpico main daily. A clean merge opens a PR; a conflict opens an issue.
+name: fanpico-webui upstream sync
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BASE: webui
+    steps:
+    - uses: actions/checkout@v4
+      with: { ref: "${{ env.BASE }}", fetch-depth: 0 }
+    - name: Merge upstream
+      id: merge
+      run: |
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git remote add upstream https://github.com/tjko/fanpico.git
+        git fetch upstream main
+        if git merge-base --is-ancestor upstream/main HEAD; then
+          echo "Already up to date."; echo "state=uptodate" >> $GITHUB_OUTPUT; exit 0
+        fi
+        UP=$(git rev-parse --short upstream/main)
+        echo "up=$UP" >> $GITHUB_OUTPUT
+        if git merge --no-edit -m "Merge upstream tjko/fanpico $UP" upstream/main; then
+          echo "state=merged" >> $GITHUB_OUTPUT
+        else
+          git diff --name-only --diff-filter=U > conflicts.txt
+          git merge --abort
+          echo "state=conflict" >> $GITHUB_OUTPUT
+        fi
+    - name: Open pull request
+      if: steps.merge.outputs.state == 'merged'
+      run: |
+        BR=upstream-sync/${{ steps.merge.outputs.up }}
+        git ls-remote --exit-code origin "refs/heads/$BR" >/dev/null && { echo "PR branch exists"; exit 0; }
+        git push origin HEAD:refs/heads/$BR
+        gh pr create --base "$BASE" --head "$BR" \
+          --title "Merge upstream tjko/fanpico ${{ steps.merge.outputs.up }}" \
+          --body "Automatic merge of upstream \`main\`. The build workflow runs on this PR.
+
+        Before merging, check \`src/config.c\` and \`commands.md\` in the diff for new settings the UI should expose."
+    - name: Report conflict
+      if: steps.merge.outputs.state == 'conflict'
+      run: |
+        TITLE="Upstream merge conflict at ${{ steps.merge.outputs.up }}"
+        gh issue list --state open --search "$TITLE in:title" --json number -q '.[0].number' | grep -q . && exit 0
+        gh issue create --title "$TITLE" --body "Merging tjko/fanpico \`main\` (${{ steps.merge.outputs.up }}) into \`$BASE\` conflicts in:
+
+        \`\`\`
+        $(cat conflicts.txt)
+        \`\`\`
+
+        Resolve by hand: \`git fetch upstream && git merge upstream/main\` (see FORK.md)."

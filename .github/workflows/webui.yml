@@ -1,0 +1,93 @@
+# fanpico-webui: web UI check + firmware builds for Wi-Fi boards; releases on v*-webui* tags.
+name: fanpico-webui build
+
+on:
+  push:
+    branches: [ "main", "webui" ]
+    tags: [ "v*-webui*" ]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  PICO_SDK_REF: 2.3.0
+  PICOTOOL_REF: 2.3.0
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 20
+        cache: npm
+        cache-dependency-path: web/package-lock.json
+    - name: Build UI
+      working-directory: web
+      run: npm ci && npm run build
+    - name: web/dist is up to date
+      run: |
+        git diff --exit-code -- web/dist || {
+          echo "::error::web/dist is stale. Run 'npm run build' in web/ and commit the result."; exit 1; }
+
+  firmware:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        fanpico_board: ["0804", "0804D", "0401D", "0200"]
+        pico_board: ["pico_w", "pico2_w"]
+    steps:
+    - uses: carlosperate/arm-none-eabi-gcc-action@v1
+    - name: Cache Pico SDK
+      id: sdk
+      uses: actions/cache@v4
+      with:
+        path: pico-sdk
+        key: ${{ runner.os }}-pico-sdk-${{ env.PICO_SDK_REF }}
+    - if: steps.sdk.outputs.cache-hit != 'true'
+      uses: actions/checkout@v4
+      with: { repository: raspberrypi/pico-sdk, ref: "${{ env.PICO_SDK_REF }}", path: pico-sdk, submodules: recursive }
+    - name: Cache picotool
+      id: pt
+      uses: actions/cache@v4
+      with:
+        path: picotool
+        key: ${{ runner.os }}-picotool-${{ env.PICOTOOL_REF }}
+    - if: steps.pt.outputs.cache-hit != 'true'
+      uses: actions/checkout@v4
+      with: { repository: raspberrypi/picotool, ref: "${{ env.PICOTOOL_REF }}", path: picotool-src, submodules: recursive }
+    - if: steps.pt.outputs.cache-hit != 'true'
+      run: |
+        cmake -S picotool-src -B picotool-src/build -DCMAKE_INSTALL_PREFIX=$PWD/picotool -DPICOTOOL_FLAT_INSTALL=1
+        cmake --build picotool-src/build --target install -j 4
+    - uses: actions/checkout@v4
+      with: { path: main, submodules: recursive }
+    - name: Build
+      run: |
+        export PICO_SDK_PATH=$PWD/pico-sdk
+        cmake -S main -B build -DCMAKE_BUILD_TYPE=Release -DPICO_BOARD=${{ matrix.pico_board }} \
+          -DFANPICO_BOARD=${{ matrix.fanpico_board }} -DFANPICO_BUILD=webui -Dpicotool_DIR=$PWD/picotool/picotool
+        cmake --build build -j 4
+        arm-none-eabi-size build/fanpico.elf
+        mkdir dist
+        cp build/fanpico.uf2 dist/fanpico-webui-${{ matrix.fanpico_board }}-${{ matrix.pico_board }}.uf2
+    - uses: actions/upload-artifact@v4
+      with:
+        name: fanpico-webui-${{ matrix.fanpico_board }}-${{ matrix.pico_board }}
+        path: dist/*.uf2
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [web, firmware]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/download-artifact@v4
+      with: { path: dist, pattern: fanpico-webui-*, merge-multiple: true }
+    - run: cd dist && sha256sum *.uf2 > sha256sums.txt
+    - uses: softprops/action-gh-release@v2
+      with:
+        files: dist/*
+        generate_release_notes: true
