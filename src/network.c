@@ -34,6 +34,9 @@
 #endif
 #include "util_rp2.h"
 #include "fanpico.h"
+#ifdef FANPICO_WEBUI
+#include "api.h" /* fanpico-webui */
+#endif
 
 
 #ifdef WIFI_SUPPORT
@@ -408,19 +411,26 @@ static void wifi_init()
 		}
 #endif
 		http_set_ssi_handler(fanpico_ssi_handler, NULL, 0);
+#ifdef FANPICO_WEBUI
+		api_init();
+#endif
 	}
 
 	/* Enable Telnet server */
+#if !defined(FANPICO_TELNET) || FANPICO_TELNET
 	if (cfg->telnet_active) {
 		log_msg(LOG_NOTICE, "Telnet Server enabled");
 		telnetserver_init();
 	}
+#endif
 
 	/* Enable SSH server */
+#if !defined(FANPICO_SSH) || FANPICO_SSH
 	if (cfg->ssh_active) {
 		log_msg(LOG_NOTICE, "SSH Server enabled");
 		sshserver_init();
 	}
+#endif
 
 	/* Enable SNMP agent */
 	if (cfg->snmp_active) {
@@ -538,6 +548,10 @@ static void wifi_poll()
 
 	if (!network_initialized)
 		return;
+
+#ifdef FANPICO_WEBUI
+	api_poll();
+#endif
 
 	if (!init_msg_sent) {
 		if (time_passed(&t_network_initialized, 2000)) {

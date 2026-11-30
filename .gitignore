@@ -18,3 +18,8 @@ _deps
 .DS_Store
 
 build/
+
+# fanpico-webui
+/build-*/
+/dist-local/
+web/node_modules/

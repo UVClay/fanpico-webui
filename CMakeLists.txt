@@ -288,4 +288,7 @@ else()
    pico_set_linker_script_var(fanpico SCRATCH_Y_LENGTH 0x2000)
 endif()
 
+# fanpico-webui (downstream fork) additions
+include(cmake/fork.cmake)
+
 # eof :-)

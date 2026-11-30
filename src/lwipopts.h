@@ -147,4 +147,6 @@ void pico_set_system_time(long int sec);
 #define ALTCP_MBEDTLS_LIB_DEBUG     LWIP_DBG_ON
 #define TIMERS_DEBUG                LWIP_DBG_OFF
 
+#include "lwipopts_webui.h" /* fanpico-webui */
+
 #endif /* __LWIPOPTS_H__ */

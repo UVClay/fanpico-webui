@@ -1,0 +1,27 @@
+# Reproducible build environment for fanpico-webui (firmware + web UI).
+#   podman build -t fanpico-build tools/build-env
+#   tools/build-env/run.sh <command...>
+FROM docker.io/library/debian:trixie-slim
+
+ARG PICO_SDK_REF=2.3.0
+ARG PICOTOOL_REF=2.3.0
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates git cmake ninja-build make build-essential python3 \
+      gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib \
+      libusb-1.0-0-dev pkg-config nodejs npm \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN git clone --depth 1 --branch ${PICO_SDK_REF} https://github.com/raspberrypi/pico-sdk.git /opt/pico-sdk \
+    && git -C /opt/pico-sdk submodule update --init --depth 1
+ENV PICO_SDK_PATH=/opt/pico-sdk
+
+RUN git clone --depth 1 --branch ${PICOTOOL_REF} https://github.com/raspberrypi/picotool.git /tmp/picotool \
+    && cmake -S /tmp/picotool -B /tmp/picotool/build -G Ninja \
+         -DCMAKE_INSTALL_PREFIX=/opt/picotool -DPICOTOOL_FLAT_INSTALL=1 \
+    && cmake --build /tmp/picotool/build --target install \
+    && rm -rf /tmp/picotool
+ENV picotool_DIR=/opt/picotool/picotool
+ENV PATH=/opt/picotool/picotool:$PATH
+
+WORKDIR /src
