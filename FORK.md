@@ -155,7 +155,7 @@ The release workflow writes the upstream base into the release notes.
 `v1.7.10-webui.1` predates this scheme. It's built on upstream `main` at `4bd8003` (1.7.9 + 21 commits, which
 upstream's source already calls 1.7.10); under the scheme it would be `v1.7.9-webui.1+4bd8003`.
 
-To cut a release: make sure CI is green on `webui`, then `git tag -a <tag> -m "..." && git push origin <tag>`.
+To cut a release: make sure CI is green on `main`, then `git tag -a <tag> -m "..." && git push origin <tag>`.
 
 ## Building
 

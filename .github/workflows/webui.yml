@@ -3,7 +3,7 @@ name: fanpico-webui build
 
 on:
   push:
-    branches: [ "main", "webui" ]
+    branches: [ "main" ]
     tags: [ "v*-webui*" ]   # e.g. v1.7.9-webui.1+4bd8003 (see FORK.md)
   pull_request:
   workflow_dispatch:
