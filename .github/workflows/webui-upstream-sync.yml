@@ -25,6 +25,7 @@ jobs:
       run: |
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git config merge.ours.driver true   # README.md is ours (.gitattributes)
         git remote add upstream https://github.com/tjko/fanpico.git
         git fetch upstream main
         if git merge-base --is-ancestor upstream/main HEAD; then
@@ -33,6 +34,10 @@ jobs:
         UP=$(git rev-parse --short upstream/main)
         echo "up=$UP" >> $GITHUB_OUTPUT
         if git merge --no-edit -m "Merge upstream tjko/fanpico $UP" upstream/main; then
+          git show upstream/main:README.md > README.upstream.md
+          if ! git diff --quiet -- README.upstream.md; then
+            git commit -q -m "Update README.upstream.md from upstream $UP" -- README.upstream.md
+          fi
           echo "state=merged" >> $GITHUB_OUTPUT
         else
           git diff --name-only --diff-filter=U > conflicts.txt
@@ -61,4 +66,4 @@ jobs:
         $(cat conflicts.txt)
         \`\`\`
 
-        Resolve by hand: \`git fetch upstream && git merge upstream/main\` (see FORK.md)."
+        Resolve by hand: \`git fetch upstream && git merge upstream/main\` (see README.md)."

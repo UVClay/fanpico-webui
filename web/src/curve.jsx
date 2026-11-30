@@ -92,8 +92,15 @@ export function CurveEditor({ points, onChange, xDomain, yDomain, xLabel, yLabel
   }
 
   const path = pts.length ? [`M${sx(x0)},${sy(pts[0][1])}`, ...pts.map(p => `L${sx(p[0])},${sy(p[1])}`), `L${sx(x1)},${sy(pts[pts.length - 1][1])}`].join(" ") : "";
-  const nx = W < 480 ? 4 : 6;
-  const ticks = (a, b, n = 5) => Array.from({ length: n + 1 }, (_, i) => a + ((b - a) * i) / n);
+  const nx = W < 480 ? 4 : 8;
+  // "nice" tick steps (1, 2, 2.5, 5 x 10^n) so labels are round numbers
+  const ticks = (a, b, n = 5) => {
+    const raw = (b - a) / n, mag = Math.pow(10, Math.floor(Math.log10(raw || 1)));
+    const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(st => st >= raw) || raw;
+    const out = [];
+    for (let t = Math.ceil(a / step) * step; t <= b + 1e-9; t += step) out.push(+t.toFixed(6));
+    return out;
+  };
   const tfmt = t => (Number.isInteger(t) ? t : +t.toFixed(1));
   const liveY = live != null ? interp(pts, live) : null;
   const fmt = (v, s) => (s < 1 ? v.toFixed(1) : Math.round(v));
